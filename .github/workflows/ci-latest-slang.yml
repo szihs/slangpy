@@ -229,6 +229,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     if: always() && github.event_name == 'schedule'
+    permissions:
+      contents: read # the alert-lines helper
+      actions: read # Last good + Failed: this workflow's runs and this run's jobs
+      checks: read # Kind: GitHub's timeout / runner-lost annotations
     steps:
       # Success Notification
       - name: Success Notification
@@ -240,6 +244,23 @@ jobs:
           payload: |
             text: ":green-check-mark: SlangPy nightly status: success\n"
 
+      - name: Check out the alert-lines helper
+        if: ${{ needs.build.result != 'success' }}
+        continue-on-error: true
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/actions/ci-alert-lines
+          persist-credentials: false
+
+      # Fixed lines for the CI-alert reader (Last good, Head, Failed, Kind).
+      # Report-only: on any problem the post goes out without them.
+      - name: Alert lines
+        id: alert
+        if: ${{ needs.build.result != 'success' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: ./.github/actions/ci-alert-lines
+
       # Failure Notification
       - name: Failure Notification
         if: ${{ needs.build.result != 'success' }}
@@ -248,4 +269,4 @@ jobs:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
           payload: |
-            text: ":alert: :alert: :alert: :alert: :alert: :alert:\nSlangPy nightly status: ${{ needs.build.result }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            text: ":alert: :alert: :alert: :alert: :alert: :alert:\nSlangPy nightly status: ${{ needs.build.result }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}${{ steps.alert.outputs.text }}"
